@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trivia – Jeu de questions en temps réel</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    /* ── Reset & Base ──────────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0f0f1a;
+      --surface:   #1a1a2e;
+      --card:      #16213e;
+      --accent:    #e94560;
+      --accent2:   #0f3460;
+      --text:      #eaeaea;
+      --muted:     #8892a4;
+      --green:     #2ecc71;
+      --red:       #e74c3c;
+      --yellow:    #f39c12;
+      --radius:    12px;
+      --shadow:    0 8px 32px rgba(0,0,0,0.4);
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+
+    /* ── Screen system ─────────────────────────────────────────────────────── */
+    .screen { display: none; width: 100%; max-width: 680px; }
+    .screen.active { display: block; }
+
+    /* ── Card ──────────────────────────────────────────────────────────────── */
+    .card {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 2rem;
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+
+    /* ── Typography ────────────────────────────────────────────────────────── */
+    h1 {
+      font-size: 2.4rem;
+      font-weight: 800;
+      background: linear-gradient(135deg, #e94560, #a855f7);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 0.4rem;
+    }
+    h2 { font-size: 1.4rem; font-weight: 700; margin-bottom: 1.2rem; color: var(--text); }
+    .subtitle { color: var(--muted); margin-bottom: 2rem; }
+
+    /* ── Inputs ────────────────────────────────────────────────────────────── */
+    .form-group { margin-bottom: 1rem; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.4rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+    input[type="text"], input[type="number"] {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      color: var(--text);
+      font-size: 1rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    input:focus { border-color: var(--accent); }
+
+    /* ── Buttons ───────────────────────────────────────────────────────────── */
+    .btn {
+      display: inline-block;
+      padding: 0.8rem 1.8rem;
+      border-radius: 8px;
+      border: none;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+      width: 100%;
+      margin-top: 0.5rem;
+    }
+    .btn:hover  { opacity: 0.9; }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: linear-gradient(135deg, var(--accent), #a855f7); color: #fff; }
+    .btn-secondary { background: var(--accent2); color: var(--text); }
+    .btn-success  { background: var(--green); color: #fff; }
+    .btn-outline  { background: transparent; border: 2px solid var(--accent); color: var(--accent); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* ── Divider ───────────────────────────────────────────────────────────── */
+    .divider { display: flex; align-items: center; gap: 1rem; margin: 1.5rem 0; color: var(--muted); font-size: 0.85rem; }
+    .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: rgba(255,255,255,0.1); }
+
+    /* ── Error ─────────────────────────────────────────────────────────────── */
+    .error-msg {
+      background: rgba(231,76,60,0.15);
+      border: 1px solid var(--red);
+      color: #ff6b6b;
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      font-size: 0.9rem;
+      margin-top: 0.5rem;
+      display: none;
+    }
+    .error-msg.visible { display: block; }
+
+    /* ── Lobby ─────────────────────────────────────────────────────────────── */
+    .session-code-display {
+      background: var(--surface);
+      border: 2px dashed rgba(233,69,96,0.4);
+      border-radius: var(--radius);
+      text-align: center;
+      padding: 1.2rem;
+      margin-bottom: 1.5rem;
+    }
+    .session-code-display .code {
+      font-size: 2.8rem;
+      font-weight: 900;
+      letter-spacing: 0.3em;
+      color: var(--accent);
+      font-family: monospace;
+    }
+    .session-code-display .code-label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 0.3rem; }
+
+    .players-list { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.5rem; }
+    .players-list li {
+      background: var(--surface);
+      border-radius: 20px;
+      padding: 0.4rem 0.9rem;
+      font-size: 0.9rem;
+      display: flex; align-items: center; gap: 0.4rem;
+    }
+    .players-list li.creator::before { content: '👑'; }
+    .players-list li::before { content: '👤'; }
+    .waiting-msg { color: var(--muted); font-size: 0.9rem; text-align: center; padding: 1rem; }
+
+    /* ── Game screen ───────────────────────────────────────────────────────── */
+    .question-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1.5rem;
+    }
+    .question-counter { color: var(--muted); font-size: 0.9rem; font-weight: 600; }
+
+    /* Timer */
+    .timer-ring-container { position: relative; width: 64px; height: 64px; }
+    .timer-ring { transform: rotate(-90deg); }
+    .timer-ring-track { fill: none; stroke: var(--surface); stroke-width: 5; }
+    .timer-ring-bar   { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; transition: stroke-dashoffset 1s linear, stroke 0.3s; }
+    .timer-text {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      font-size: 1.2rem; font-weight: 900; color: var(--text);
+    }
+
+    .question-text {
+      font-size: 1.25rem;
+      font-weight: 700;
+      line-height: 1.5;
+      margin-bottom: 1.5rem;
+      color: var(--text);
+    }
+
+    /* Answer buttons */
+    .answers-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+      margin-bottom: 1.5rem;
+    }
+    @media (max-width: 480px) { .answers-grid { grid-template-columns: 1fr; } }
+
+    .answer-btn {
+      background: var(--surface);
+      border: 2px solid rgba(255,255,255,0.08);
+      border-radius: var(--radius);
+      color: var(--text);
+      padding: 1rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.2s, background 0.2s, transform 0.1s;
+      line-height: 1.4;
+    }
+    .answer-btn:hover:not(:disabled) { border-color: var(--accent); background: rgba(233,69,96,0.1); }
+    .answer-btn:active:not(:disabled) { transform: scale(0.98); }
+    .answer-btn.selected { border-color: #a855f7; background: rgba(168,85,247,0.15); }
+    .answer-btn.correct  { border-color: var(--green); background: rgba(46,204,113,0.2); color: var(--green); }
+    .answer-btn.wrong    { border-color: var(--red);   background: rgba(231,76,60,0.2);  color: var(--red); }
+    .answer-btn:disabled { cursor: default; }
+    .answer-letter {
+      display: inline-block;
+      width: 24px; height: 24px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.1);
+      text-align: center; line-height: 24px;
+      font-size: 0.75rem;
+      margin-right: 0.5rem;
+      font-weight: 800;
+    }
+
+    /* Score feedback */
+    .score-feedback {
+      text-align: center;
+      padding: 0.75rem;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 1rem;
+      display: none;
+    }
+    .score-feedback.visible { display: block; }
+    .score-feedback.correct { background: rgba(46,204,113,0.15); color: var(--green); }
+    .score-feedback.wrong   { background: rgba(231,76,60,0.15);  color: var(--red); }
+
+    /* ── Leaderboard ───────────────────────────────────────────────────────── */
+    .leaderboard { list-style: none; }
+    .leaderboard li {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.8rem 1rem;
+      border-radius: 8px;
+      margin-bottom: 0.4rem;
+      background: var(--surface);
+      font-weight: 600;
+      transition: background 0.2s;
+    }
+    .leaderboard li:first-child { background: rgba(243,156,18,0.15); border: 1px solid rgba(243,156,18,0.3); }
+    .leaderboard li:nth-child(2){ background: rgba(189,195,199,0.1);  border: 1px solid rgba(189,195,199,0.2); }
+    .leaderboard li:nth-child(3){ background: rgba(210,105,30,0.1);   border: 1px solid rgba(210,105,30,0.2); }
+    .rank { font-size: 1.1rem; width: 28px; text-align: center; }
+    .lb-pseudo { flex: 1; }
+    .lb-score { font-size: 1.1rem; font-weight: 800; color: var(--accent); }
+    .lb-highlight { border: 2px solid var(--accent) !important; }
+
+    /* ── End screen ────────────────────────────────────────────────────────── */
+    .podium { display: flex; justify-content: center; gap: 1rem; margin-bottom: 2rem; }
+    .podium-place {
+      text-align: center;
+      display: flex; flex-direction: column; align-items: center;
+    }
+    .podium-place .trophy { font-size: 2rem; }
+    .podium-place .name { font-weight: 700; font-size: 0.9rem; margin: 0.3rem 0; }
+    .podium-place .pts  { color: var(--accent); font-weight: 800; }
+
+    /* ── Progress bar ──────────────────────────────────────────────────────── */
+    .progress-bar-wrap { height: 4px; background: var(--surface); border-radius: 2px; margin-bottom: 1.5rem; }
+    .progress-bar { height: 100%; background: linear-gradient(90deg, var(--accent), #a855f7); border-radius: 2px; transition: width 0.4s ease; }
+
+    /* ── Reveal overlay ────────────────────────────────────────────────────── */
+    .reveal-banner {
+      text-align: center;
+      padding: 1rem;
+      border-radius: var(--radius);
+      font-weight: 700;
+      font-size: 1rem;
+      margin-bottom: 1rem;
+      display: none;
+    }
+    .reveal-banner.visible { display: block; }
+    .reveal-banner.correct { background: rgba(46,204,113,0.15); color: var(--green); border: 1px solid var(--green); }
+    .reveal-banner.info    { background: rgba(15,52,96,0.5); color: var(--text); border: 1px solid rgba(255,255,255,0.1); }
+
+    /* ── Misc ──────────────────────────────────────────────────────────────── */
+    .mt1 { margin-top: 1rem; }
+    .mt2 { margin-top: 1.5rem; }
+    .text-center { text-align: center; }
+    .muted { color: var(--muted); }
+    .small { font-size: 0.85rem; }
+    .badge {
+      display: inline-block;
+      background: rgba(233,69,96,0.2);
+      color: var(--accent);
+      border: 1px solid rgba(233,69,96,0.3);
+      border-radius: 20px;
+      padding: 0.2rem 0.7rem;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════════════════════════
+     SCREEN: Home
+═══════════════════════════════════════════════════════════════════════════ -->
+<div id="screen-home" class="screen active">
+  <div class="card">
+    <h1>🎯 Trivia</h1>
+    <p class="subtitle">Jeu de questions-réponses en temps réel</p>
+
+    <!-- Create session -->
+    <h2>Créer une partie</h2>
+    <div class="form-group">
+      <label>Votre pseudo</label>
+      <input type="text" id="create-pseudo" placeholder="Ex: SuperJoueur" maxlength="20" />
+    </div>
+    <div class="form-group">
+      <label>Nombre de questions <span class="badge">1–20</span></label>
+      <input type="number" id="create-nb" value="10" min="1" max="20" />
+    </div>
+    <div class="form-group">
+      <label>Durée du chrono (secondes) <span class="badge">5–60</span></label>
+      <input type="number" id="create-chrono" value="10" min="5" max="60" />
+    </div>
+    <button class="btn btn-primary" id="btn-create">🚀 Créer la partie</button>
+
+    <div class="divider">ou</div>
+
+    <!-- Join session -->
+    <h2>Rejoindre une partie</h2>
+    <div class="form-group">
+      <label>Code de session</label>
+      <input type="text" id="join-code" placeholder="Ex: ABC123" maxlength="6" style="text-transform:uppercase;letter-spacing:0.2em;font-weight:700;" />
+    </div>
+    <div class="form-group">
+      <label>Votre pseudo</label>
+      <input type="text" id="join-pseudo" placeholder="Ex: SuperJoueur" maxlength="20" />
+    </div>
+    <button class="btn btn-secondary" id="btn-join">🎮 Rejoindre la partie</button>
+
+    <div id="home-error" class="error-msg"></div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════════════
+     SCREEN: Lobby
+═══════════════════════════════════════════════════════════════════════════ -->
+<div id="screen-lobby" class="screen">
+  <div class="card">
+    <h2>Salle d'attente</h2>
+
+    <div class="session-code-display">
+      <div class="code-label">Code de la session</div>
+      <div class="code" id="lobby-code">------</div>
+      <div class="muted small mt1">Partagez ce code avec vos amis !</div>
+    </div>
+
+    <div style="margin-bottom:1rem;">
+      <span class="muted small">Joueurs connectés :</span>
+    </div>
+    <ul class="players-list" id="lobby-players"></ul>
+
+    <div id="lobby-start-area">
+      <button class="btn btn-success" id="btn-start" style="display:none;">▶ Démarrer la partie</button>
+      <p class="waiting-msg" id="lobby-waiting-msg">En attente du créateur…</p>
+    </div>
+
+    <div id="lobby-error" class="error-msg"></div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════════════
+     SCREEN: Game
+═══════════════════════════════════════════════════════════════════════════ -->
+<div id="screen-game" class="screen">
+  <div class="card">
+    <div class="question-header">
+      <div>
+        <div class="question-counter" id="question-counter">Question 1 / 10</div>
+        <div class="muted small" id="game-pseudo-display"></div>
+      </div>
+      <div class="timer-ring-container">
+        <svg class="timer-ring" width="64" height="64" viewBox="0 0 64 64">
+          <circle class="timer-ring-track" cx="32" cy="32" r="27"/>
+          <circle class="timer-ring-bar" id="timer-ring-bar" cx="32" cy="32" r="27"
+            stroke-dasharray="169.6" stroke-dashoffset="0"/>
+        </svg>
+        <div class="timer-text" id="timer-text">10</div>
+      </div>
+    </div>
+
+    <div class="progress-bar-wrap">
+      <div class="progress-bar" id="progress-bar" style="width:0%"></div>
+    </div>
+
+    <div class="question-text" id="question-text">Chargement…</div>
+
+    <div class="answers-grid" id="answers-grid"></div>
+
+    <div class="score-feedback" id="score-feedback"></div>
+    <div class="reveal-banner"  id="reveal-banner"></div>
+
+    <div style="margin-top:1.5rem; border-top: 1px solid rgba(255,255,255,0.07); padding-top:1rem;">
+      <div class="muted small" style="margin-bottom:0.5rem;">Classement en direct</div>
+      <ul class="leaderboard" id="live-leaderboard"></ul>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════════════
+     SCREEN: End
+═══════════════════════════════════════════════════════════════════════════ -->
+<div id="screen-end" class="screen">
+  <div class="card">
+    <h1>🏆 Fin de partie !</h1>
+    <p class="subtitle" id="end-subtitle">Voici le classement final.</p>
+
+    <div class="podium" id="end-podium"></div>
+
+    <ul class="leaderboard" id="end-leaderboard"></ul>
+
+    <button class="btn btn-outline mt2" id="btn-home">🏠 Retour à l'accueil</button>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════════════
+     JavaScript
+═══════════════════════════════════════════════════════════════════════════ -->
+<script>
+  const socket = io();
+
+  // ── State ──────────────────────────────────────────────────────────────────
+  let mySocketId   = null;
+  let myPseudo     = '';
+  let sessionCode  = '';
+  let isCreator    = false;
+  let currentChrono = 10;
+  let timerInterval = null;
+  let timerLeft     = 0;
+  let answered      = false;
+  let questionTotal = 0;
+  let questionIndex = 0;
+
+  // ── Helpers ─────────────────────────────────────────────────────────────────
+  const $ = id => document.getElementById(id);
+
+  function showScreen(name) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    $('screen-' + name).classList.add('active');
+  }
+
+  function showError(id, msg) {
+    const el = $(id);
+    el.textContent = msg;
+    el.classList.add('visible');
+    setTimeout(() => el.classList.remove('visible'), 4000);
+  }
+
+  function hideError(id) {
+    $(id).classList.remove('visible');
+  }
+
+  // ── Timer ring ─────────────────────────────────────────────────────────────
+  const RING_CIRC = 169.6; // 2π × 27
+  function startTimer(duration) {
+    stopTimer();
+    timerLeft = duration;
+    currentChrono = duration;
+    answered = false;
+    updateTimerDisplay(duration, duration);
+
+    timerInterval = setInterval(() => {
+      timerLeft--;
+      updateTimerDisplay(timerLeft, duration);
+      if (timerLeft <= 0) stopTimer();
+    }, 1000);
+  }
+
+  function stopTimer() {
+    clearInterval(timerInterval);
+    timerInterval = null;
+  }
+
+  function updateTimerDisplay(left, total) {
+    $('timer-text').textContent = Math.max(0, left);
+    const progress = left / total;
+    const offset   = RING_CIRC * (1 - progress);
+    $('timer-ring-bar').style.strokeDashoffset = offset;
+
+    // Color: green → yellow → red
+    let color;
+    if (progress > 0.5)       color = '#2ecc71';
+    else if (progress > 0.25) color = '#f39c12';
+    else                      color = '#e74c3c';
+    $('timer-ring-bar').style.stroke = color;
+  }
+
+  // ── Leaderboard render ─────────────────────────────────────────────────────
+  function renderLeaderboard(listId, players, highlightId) {
+    const medals = ['🥇','🥈','🥉'];
+    const ul = $(listId);
+    ul.innerHTML = players.map((p, i) => `
+      <li class="${p.id === highlightId ? 'lb-highlight' : ''}">
+        <span class="rank">${medals[i] || (i+1)}</span>
+        <span class="lb-pseudo">${escHtml(p.pseudo)}</span>
+        <span class="lb-score">${p.score} pts</span>
+      </li>
+    `).join('');
+  }
+
+  function escHtml(str) {
+    return str.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  // ── Home screen ────────────────────────────────────────────────────────────
+  $('btn-create').addEventListener('click', () => {
+    const pseudo   = $('create-pseudo').value.trim();
+    const nb       = $('create-nb').value;
+    const chrono   = $('create-chrono').value;
+
+    if (!pseudo) return showError('home-error', 'Veuillez entrer un pseudo.');
+    hideError('home-error');
+    myPseudo = pseudo;
+    socket.emit('create_session', { pseudo, nbQuestions: nb, chrono });
+  });
+
+  $('btn-join').addEventListener('click', () => {
+    const code   = $('join-code').value.trim().toUpperCase();
+    const pseudo = $('join-pseudo').value.trim();
+
+    if (!code)   return showError('home-error', 'Veuillez entrer un code de session.');
+    if (!pseudo) return showError('home-error', 'Veuillez entrer un pseudo.');
+    hideError('home-error');
+    myPseudo = pseudo;
+    socket.emit('join_session', { code, pseudo });
+  });
+
+  // Enter key on join inputs
+  $('join-code').addEventListener('keydown', e => { if (e.key === 'Enter') $('btn-join').click(); });
+  $('join-pseudo').addEventListener('keydown', e => { if (e.key === 'Enter') $('btn-join').click(); });
+  $('create-pseudo').addEventListener('keydown', e => { if (e.key === 'Enter') $('btn-create').click(); });
+
+  // ── Lobby ──────────────────────────────────────────────────────────────────
+  $('btn-start').addEventListener('click', () => {
+    socket.emit('start_game');
+  });
+
+  function updateLobbyPlayers(players, creatorId) {
+    const ul = $('lobby-players');
+    ul.innerHTML = players.map(p => `
+      <li class="${p.id === creatorId ? 'creator' : ''}">
+        ${escHtml(p.pseudo)}
+      </li>
+    `).join('');
+  }
+
+  // ── Answer buttons ──────────────────────────────────────────────────────────
+  function buildAnswerButtons(reponses) {
+    const letters = ['A','B','C','D'];
+    const grid = $('answers-grid');
+    grid.innerHTML = reponses.map((r, i) => `
+      <button class="answer-btn" data-answer="${i+1}">
+        <span class="answer-letter">${letters[i]}</span>${escHtml(r)}
+      </button>
+    `).join('');
+
+    grid.querySelectorAll('.answer-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (answered) return;
+        answered = true;
+        stopTimer();
+
+        const ans = parseInt(btn.dataset.answer);
+        btn.classList.add('selected');
+        grid.querySelectorAll('.answer-btn').forEach(b => b.disabled = true);
+
+        socket.emit('submit_answer', { answer: ans });
+      });
+    });
+  }
+
+  // ── Socket events ──────────────────────────────────────────────────────────
+
+  socket.on('connect', () => { mySocketId = socket.id; });
+
+  // Session created
+  socket.on('session_created', ({ code }) => {
+    sessionCode = code;
+    isCreator   = true;
+    $('lobby-code').textContent = code;
+    $('btn-start').style.display = 'block';
+    $('lobby-waiting-msg').style.display = 'none';
+    showScreen('lobby');
+  });
+
+  // Session joined
+  socket.on('session_joined', ({ code }) => {
+    sessionCode = code;
+    isCreator   = false;
+    $('lobby-code').textContent = code;
+    $('btn-start').style.display = 'none';
+    $('lobby-waiting-msg').style.display = 'block';
+    showScreen('lobby');
+  });
+
+  // Players update in lobby
+  socket.on('players_update', ({ players, creatorId }) => {
+    updateLobbyPlayers(players, creatorId);
+    // Show/hide start button based on creator
+    if (creatorId === mySocketId) {
+      $('btn-start').style.display = 'block';
+      $('lobby-waiting-msg').style.display = 'none';
+    }
+  });
+
+  // Game starts
+  socket.on('game_start', () => {
+    $('game-pseudo-display').textContent = '👤 ' + myPseudo;
+    showScreen('game');
+    $('live-leaderboard').innerHTML = '';
+    $('score-feedback').classList.remove('visible');
+    $('reveal-banner').classList.remove('visible');
+  });
+
+  // Receive question
+  socket.on('question', ({ index, total, question, reponses, chrono }) => {
+    questionIndex = index;
+    questionTotal = total;
+    currentChrono = chrono;
+    answered      = false;
+
+    // Header
+    $('question-counter').textContent = `Question ${index + 1} / ${total}`;
+    $('progress-bar').style.width = `${((index) / total) * 100}%`;
+
+    // Clear feedback
+    $('score-feedback').classList.remove('visible');
+    $('reveal-banner').classList.remove('visible');
+
+    // Question & answers
+    $('question-text').textContent = question;
+    buildAnswerButtons(reponses);
+
+    // Start timer
+    startTimer(chrono);
+  });
+
+  // Own answer result
+  socket.on('answer_result', ({ correct, points, score }) => {
+    stopTimer();
+    const fb = $('score-feedback');
+    if (correct) {
+      fb.textContent = `✅ Bonne réponse ! +${points} points (total : ${score} pts)`;
+      fb.className = 'score-feedback visible correct';
+    } else {
+      fb.textContent = `❌ Mauvaise réponse… +0 point (total : ${score} pts)`;
+      fb.className = 'score-feedback visible wrong';
+    }
+  });
+
+  // Live leaderboard update
+  socket.on('leaderboard_update', ({ leaderboard }) => {
+    renderLeaderboard('live-leaderboard', leaderboard, mySocketId);
+  });
+
+  // Answer revealed
+  socket.on('answer_reveal', ({ bonne_reponse, leaderboard }) => {
+    stopTimer();
+
+    // Highlight correct/wrong buttons
+    const grid = $('answers-grid');
+    grid.querySelectorAll('.answer-btn').forEach(btn => {
+      btn.disabled = true;
+      const a = parseInt(btn.dataset.answer);
+      if (a === bonne_reponse) {
+        btn.classList.add('correct');
+      } else if (btn.classList.contains('selected')) {
+        btn.classList.add('wrong');
+      }
+    });
+
+    // If player didn't answer in time
+    if (!answered) {
+      const fb = $('score-feedback');
+      fb.textContent = '⏰ Temps écoulé ! +0 point';
+      fb.className = 'score-feedback visible wrong';
+    }
+
+    // Reveal banner
+    const banner = $('reveal-banner');
+    const answers = grid.querySelectorAll('.answer-btn');
+    const correctText = answers[bonne_reponse - 1]?.textContent.trim() || '';
+    banner.textContent = `✅ Bonne réponse : ${correctText}`;
+    banner.className = 'reveal-banner visible correct';
+
+    renderLeaderboard('live-leaderboard', leaderboard, mySocketId);
+  });
+
+  // Game end
+  socket.on('game_end', ({ leaderboard }) => {
+    stopTimer();
+    showScreen('end');
+
+    const medals  = ['🥇','🥈','🥉'];
+    const podiumEl = $('end-podium');
+    podiumEl.innerHTML = leaderboard.slice(0, 3).map((p, i) => `
+      <div class="podium-place">
+        <div class="trophy">${medals[i]}</div>
+        <div class="name">${escHtml(p.pseudo)}</div>
+        <div class="pts">${p.score} pts</div>
+      </div>
+    `).join('');
+
+    renderLeaderboard('end-leaderboard', leaderboard, mySocketId);
+
+    // Personal rank
+    const myRank = leaderboard.findIndex(p => p.id === mySocketId) + 1;
+    if (myRank === 1) {
+      $('end-subtitle').textContent = `🎉 Félicitations ${myPseudo}, vous avez gagné !`;
+    } else {
+      $('end-subtitle').textContent = `Vous avez terminé ${myRank}e. Bien joué, ${myPseudo} !`;
+    }
+  });
+
+  // Error from server
+  socket.on('error', ({ message }) => {
+    const screen = document.querySelector('.screen.active');
+    if (screen.id === 'screen-home')  showError('home-error',  message);
+    if (screen.id === 'screen-lobby') showError('lobby-error', message);
+  });
+
+  // ── Home button ─────────────────────────────────────────────────────────────
+  $('btn-home').addEventListener('click', () => {
+    stopTimer();
+    sessionCode  = '';
+    isCreator    = false;
+    $('create-pseudo').value = '';
+    $('join-code').value     = '';
+    $('join-pseudo').value   = '';
+    showScreen('home');
+  });
+</script>
+</body>
+</html>
